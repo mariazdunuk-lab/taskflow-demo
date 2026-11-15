@@ -1,0 +1,32 @@
+.tf7-persistence {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin: 18px 0;
+  padding: 16px;
+  border: 1px solid #385a7a;
+  border-radius: 12px;
+  background: #142a42;
+  color: #e4f2ff;
+  font-size: 14px;
+}
+.tf7-persistence strong { color: #fff; }
+.tf7-persistence-message { flex: 1 1 280px; }
+.tf7-persistence time { display: block; margin-top: 5px; font-size: 13px; }
+.tf7-persistence--saved { border-color: #327c78; }
+.tf7-persistence--saving { border-color: #b49346; }
+.tf7-persistence--error { border-color: #bb5c68; background: #482938; }
+.tf7-backup { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0 22px; }
+.tf7-backup p { flex-basis: 100%; margin: 0; color: #c0cde0; font-size: 14px; }
+.tf7-backup .tf7-error { color: #ffb7bf; }
+.tf7-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 20px 0; }
+.tf7-stat { padding: 20px; border: 1px solid #385a7a; border-radius: 12px; background: #142a42; color: #e4f2ff; }
+.tf7-stat strong { display: block; font-size: 32px; color: #fff; }
+.tf7-info { overflow-wrap: anywhere; line-height: 1.65; }
+.tf7-link { color: #a8d3ff; text-decoration: underline; }
+@media (max-width: 680px) {
+  .tf7-persistence { align-items: flex-start; flex-direction: column; }
+  .tf7-persistence-message { flex-basis: auto; }
+  .tf7-backup .tf5-btn { flex: 1 1 auto; }
+}

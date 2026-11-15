@@ -73,7 +73,7 @@ function handleTaskSelect({ id }) {
         </div>
         <div v-else class="tf3-empty">Наразі всі завдання виконані.</div>
       </section>
-      <p class="tf3-state-note">Зміни діють до повного перезавантаження застосунку.</p>
+      <p class="tf3-state-note">Стан збереження перевіряйте на сторінці «Завдання».</p>
     </main>
     <TaskDetails v-if="selectedTask" :task="selectedTask" @close="selectedTaskId = null" />
   </f7-page>

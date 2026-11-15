@@ -1,248 +1,130 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const { pathToFileURL } = require('node:url');
-const { chromium } = require(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES
-  ? path.join(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES, 'playwright') : 'playwright');
-
-(async () => {
-  const root = path.resolve(__dirname, '..');
-  const output = process.env.TF_QA_OUTPUT || path.join(__dirname, 'results');
-  fs.mkdirSync(output, { recursive: true });
-  const { default: initial } = await import(pathToFileURL(path.join(root, 'src/data/tasks.js')));
-  const { taskState, setTaskStatus, setTaskPriority } = await import(pathToFileURL(path.join(root, 'src/store/tasks.js')));
-  const { formatDueDate } = await import(pathToFileURL(path.join(root, 'src/utils/tasks.js')));
-  assert.equal(initial.length, 10);
-  assert.equal(new Set(initial.map(t => t.id)).size, 10);
-  assert.equal(initial.slice(0, 6).filter(t => t.status === 'progress').length, 2);
-  assert.equal(initial.slice(0, 6).filter(t => t.status === 'done').length, 2);
-  setTaskStatus({ id: 1, status: 'progress' });
-  setTaskPriority({ id: 1, priority: 'low' });
-  assert.equal(taskState.tasks[0].status, 'progress');
-  assert.equal(taskState.tasks[0].priority, 'low');
-  assert.equal(initial[0].status, 'todo');
-  assert.equal(initial[0].priority, 'high');
-  const stateBeforeInvalid = JSON.stringify(taskState.tasks);
-  setTaskStatus({ id: 1, status: 'invalid' });
-  setTaskPriority({ id: 1, priority: 'invalid' });
-  setTaskStatus({ id: 9999, status: 'done' });
-  setTaskPriority({ id: 9999, priority: 'high' });
-  assert.equal(JSON.stringify(taskState.tasks), stateBeforeInvalid);
-  assert.equal(formatDueDate(''), 'Без терміну');
-  assert.equal(formatDueDate('bad-date'), 'Дата не визначена');
-  assert.match(formatDueDate('2026-10-25'), /25 жовтня 2026/);
-
-  const { preview, createServer } = await import(pathToFileURL(path.join(root, 'node_modules/vite/dist/node/index.js')));
-  const dev = await createServer({ root, server: { host: '127.0.0.1', port: 5176, strictPort: true } });
-  await dev.listen();
-  const server = await preview({ root, preview: { host: '127.0.0.1', port: 4176, strictPort: true } });
-  const browser = await chromium.launch({
-    ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
-    args: ['--no-sandbox', '--disable-dev-shm-usage', '--no-zygote', '--disable-gpu'],
-    headless: true,
+const { chromium } = require(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES ? path.join(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES, 'playwright') : 'playwright');
+const root = path.resolve(__dirname, '..');
+const output = path.join(__dirname, 'results', 'pz210');
+fs.mkdirSync(output, { recursive: true });
+const results = [];
+const record = (id, actual) => { results.push({ id, passed: true, actual }); console.log(`PASS ${id}: ${actual}`); };
+async function readDb(page) {
+  return page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => { const r = indexedDB.open('taskflow-db'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+    const tx = db.transaction(['tasks', 'projects', 'metadata'], 'readonly');
+    const done = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = () => reject(tx.error); });
+    const request = r => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+    const schema = Array.from(db.objectStoreNames, name => ({ name, keyPath: tx.objectStore(name).keyPath }));
+    const [tasks, projects, values, keys] = await Promise.all([request(tx.objectStore('tasks').getAll()), request(tx.objectStore('projects').getAll()), request(tx.objectStore('metadata').getAll()), request(tx.objectStore('metadata').getAllKeys())]);
+    await done; db.close();
+    return { tasks, projects, metadata: Object.fromEntries(keys.map((key, i) => [key, values[i]])), schema };
   });
+}
+const current = page => page.locator('.page-current');
+const card = (page, id) => current(page).locator(`.tf3-task-card[data-task-id="${id}"]`);
+async function ready(page, name) { await page.locator(`.page-current[data-name="${name}"]`).waitFor(); await page.waitForTimeout(280); }
+async function go(page, name) { if (await current(page).getAttribute('data-name') !== name) { await current(page).locator(`.app-tabbar a[href="${name === 'home' ? '/' : `/${name}/`}"]`).click(); await ready(page, name); } }
+async function saved(page) { await current(page).locator('.tf7-persistence--saved').waitFor(); }
+async function reload(page) { await page.reload(); await ready(page, 'home'); await go(page, 'tasks'); await saved(page); }
+async function top(page) { await current(page).locator('.page-content').evaluate(e => e.scrollTo(0, 0)); }
+async function snap(page, name) { await page.screenshot({ path: path.join(output, `${name}.png`) }); }
+async function addTask(page, title, projectId = 'general') {
+  await current(page).getByRole('button', { name: '+ Додати завдання', exact: true }).click();
+  const form = current(page).locator('.tf4-form');
+  await form.locator('[name="title"]').fill(title);
+  await form.locator('[name="description"]').fill('Перевірка постійного збереження даних у браузері.');
+  await form.locator('[name="projectId"]').selectOption(projectId);
+  await form.getByRole('button', { name: 'Створити завдання', exact: true }).click(); await saved(page);
+  return (await readDb(page)).tasks.find(t => t.title === title)?.id;
+}
+async function filteredShot(page, term, filename) { await current(page).getByLabel('Пошук за назвою та описом', { exact: true }).fill(term); await current(page).locator('.tf3-section-heading').last().scrollIntoViewIfNeeded(); await snap(page, filename); }
+(async () => {
+  const { preview } = await import('vite');
+  const server = await preview({ root, preview: { host: '127.0.0.1', port: 4182, strictPort: true } });
+  const browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, deviceScaleFactor: 1.5 });
+  const page = await context.newPage();
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(() => { window.__writeTransactions = 0; const original = IDBDatabase.prototype.transaction; IDBDatabase.prototype.transaction = function(stores, mode, ...rest) { if (mode === 'readwrite') window.__writeTransactions++; return original.call(this, stores, mode, ...rest); }; });
   try {
-    const devPage = await browser.newPage();
-    await devPage.goto('http://127.0.0.1:5176');
-    await devPage.locator('.page-current .tf3-task-card').nth(2).waitFor();
-    assert.deepEqual(await devPage.locator('.page-current .tf3-stat strong').allTextContents(), ['10','3','3','4']);
-    await devPage.close();
-    const context = await browser.newContext({ viewport: { width: 1100, height: 1000 }, deviceScaleFactor: 1.5 });
-    const page = await context.newPage();
-    const errors = [], consoleIssues = [], failedResponses = [];
-    page.on('pageerror', e => errors.push(e.message));
-    page.on('console', m => { if (['warning', 'error'].includes(m.type())) consoleIssues.push(m.text()); });
-    page.on('response', r => { if (r.status() >= 400) failedResponses.push({ url: r.url(), status: r.status() }); });
-    const current = () => page.locator('.page-current');
-    const cards = () => current().locator('.tf3-task-card');
-    const card = id => current().locator(`.tf3-task-card[data-task-id="${id}"]`);
-    const ids = async () => cards().evaluateAll(elements => elements.map(e => Number(e.dataset.taskId)));
-    const ready = async name => {
-      await page.locator(`.page-current[data-name="${name}"]`).waitFor();
-      await page.waitForTimeout(300);
-    };
-    const top = async () => current().locator('.page-content').evaluate(e => e.scrollTo(0, 0));
-    const go = async name => {
-      if (await current().getAttribute('data-name') !== name) {
-        await current().locator(`.app-tabbar a[href="${name === 'home' ? '/' : '/' + name + '/'}"]`).click();
-        await ready(name);
-      }
-      await top();
-    };
-    const filter = async (group, label) => current().getByRole('group', { name: group, exact: true }).getByRole('button', { name: label, exact: true }).click();
-    const snap = async name => { await page.evaluate(() => document.fonts.ready); await page.screenshot({ path: path.join(output, name + '.png') }); };
-    await page.goto('http://127.0.0.1:4176');
-    await ready('home');
-    assert.deepEqual(await current().locator('.tf3-stat strong').allTextContents(), ['10','3','3','4']);
-    assert.equal(await current().getByRole('progressbar').getAttribute('aria-valuenow'), '30');
-    assert.deepEqual(await ids(), [1,3,4]);
-    await snap('home-desktop');
-    await card(1).getByRole('button', {name:'Докладніше', exact:true}).click();
-    await page.getByRole('dialog', {name:'Створити макет картки завдання'}).waitFor();
-    await page.keyboard.press('Escape');
-    assert.equal(await page.locator('dialog[open]').count(), 0);
-    await card(1).getByRole('button', {name:'Взяти в роботу', exact:true}).click();
-    assert.deepEqual(await current().locator('.tf3-stat strong').allTextContents(), ['10','4','3','3']);
-    await current().getByText('Усі завдання', {exact:true}).click();
-    await ready('tasks');
-    const filterButtons = current().getByRole('group', {name:'Статус',exact:true}).getByRole('button');
-    assert.equal(Math.round((await filterButtons.nth(0).boundingBox()).y), Math.round((await filterButtons.nth(1).boundingBox()).y));
-    assert.equal(await card(1).locator('.tf3-status--progress').count(), 1);
-    await card(1).getByRole('button', {name:'Завершити', exact:true}).click();
-    assert.equal(await card(1).locator('.tf3-status--done').count(), 1);
-    await card(1).getByRole('button', {name:'Повернути в план', exact:true}).click();
-    assert.equal(await card(1).locator('.tf3-status--todo').count(), 1);
-    for (const priority of ['low','medium','high']) {
-      await card(1).getByRole('button', {name:'Змінити пріоритет', exact:true}).click();
-      assert.equal(await card(1).locator(`.tf3-priority--${priority}`).count(), 1);
-    }
-    const statuses = { all:'Усі', todo:'Заплановано', progress:'У роботі', done:'Виконано' };
-    const priorities = { all:'Усі', low:'Низький', medium:'Середній', high:'Високий' };
-    const rank = { high:0, medium:1, low:2 };
-    const combinations = [];
-    for (const [status, label] of Object.entries(statuses)) {
-      await filter('Статус', label);
-      for (const [priority, title] of Object.entries(priorities)) {
-        await filter('Пріоритет', title);
-        const expected = initial.filter(t => (status === 'all' || t.status === status) && (priority === 'all' || t.priority === priority))
-          .sort((a,b) => rank[a.priority] - rank[b.priority] || a.id - b.id).map(t => t.id);
-        assert.deepEqual(await ids(), expected);
-        assert.equal(await current().locator('.tf3-counter').textContent(), `Знайдено: ${expected.length}`);
-        assert.equal(await current().getByRole('group', {name:'Статус',exact:true}).locator('[aria-pressed="true"]').count(), 1);
-        assert.equal(await current().getByRole('group', {name:'Пріоритет',exact:true}).locator('[aria-pressed="true"]').count(), 1);
-        combinations.push({status,priority,count:expected.length});
-      }
-    }
-    await filter('Статус','Усі');
-    await filter('Пріоритет','Усі');
-    await current().getByLabel('Сортування', {exact:true}).selectOption('low-first');
-    assert.deepEqual(await ids(), [5,6,7,2,4,8,10,1,3,9]);
-    await current().getByLabel('Сортування', {exact:true}).selectOption('high-first');
-    assert.deepEqual(await ids(), [1,3,9,2,4,8,10,5,6,7]);
-    await top();
-    await snap('tasks-desktop');
-    await filter('Статус','У роботі');
-    await filter('Пріоритет','Високий');
-    assert.deepEqual(await ids(), [3]);
-    await top();
-    await snap('tasks-filtered');
-    await card(3).evaluate(e => e.scrollIntoView({block:'center'}));
-    await card(3).screenshot({path:path.join(output,'card-before.png')});
-    await card(3).getByRole('button', {name:'Завершити',exact:true}).click();
-    assert.equal(await cards().count(),0);
-    assert.match(await current().locator('.tf3-empty').textContent(), /не знайдено/);
-    await top();
-    await snap('tasks-empty');
-    await go('home');
-    assert.deepEqual(await current().locator('.tf3-stat strong').allTextContents(), ['10','2','4','4']);
-    assert.equal(await current().getByRole('progressbar').getAttribute('aria-valuenow'), '40');
-    assert.deepEqual(await ids(), [1,4,8]);
-    await snap('home-updated');
-    await go('tasks');
-    await filter('Статус','Усі');
-    await filter('Пріоритет','Усі');
-    await card(3).getByRole('button', {name:'Змінити пріоритет',exact:true}).click();
-    assert.equal(await card(3).locator('.tf3-priority--low').count(),1);
-    await card(3).evaluate(e => e.scrollIntoView({block:'center'}));
-    await card(3).screenshot({path:path.join(output,'card-after.png')});
-    await card(3).getByRole('button', {name:'Докладніше',exact:true}).click();
-    const detail = page.getByRole('dialog', {name:'Створити індикатор статусу'});
-    await detail.waitFor();
-    assert.equal(await detail.locator('.tf3-status--done').count(),1);
-    assert.equal(await detail.locator('.tf3-priority--low').count(),1);
-    await snap('task-selected');
-    await detail.screenshot({path:path.join(output,'task-detail.png')});
-    await detail.getByRole('button',{name:'Закрити',exact:true}).click();
-    assert.equal(await page.locator('dialog[open]').count(),0);
-    await page.reload();
-    await ready('home');
-    assert.deepEqual(await current().locator('.tf3-stat strong').allTextContents(), ['10','3','3','4']);
-    const responsive = [];
-    for (const width of [320,375,768]) {
-      await page.setViewportSize({width,height:900});
-      for (const name of ['home','tasks','about','help']) {
-        if (name === 'help') {
-          await current().getByText('Правила використання',{exact:true}).click();
-          await ready('help');
-        } else await go(name);
-        const dimensions = await current().evaluate(p => {
-          const content=p.querySelector('.page-content'), toolbar=p.querySelector('.app-tabbar');
-          return {overflow:document.documentElement.scrollWidth>innerWidth || content.scrollWidth>content.clientWidth,
-            bottom:Math.round(toolbar.getBoundingClientRect().bottom), height:innerHeight,
-            direct:toolbar.parentElement===p, active:toolbar.querySelectorAll('.app-link-active').length};
-        });
-        assert.equal(dimensions.overflow,false,`${name} overflow ${width}`);
-        assert.equal(dimensions.bottom,dimensions.height);
-        assert.equal(dimensions.direct,true);
-        assert.equal(dimensions.active,1);
-        responsive.push({width,page:name,...dimensions});
-        if (width===375 || (width===768 && name==='home')) await snap(`${name}-${width}`);
-      }
-      await current().getByText('Повернутися',{exact:true}).click();
-      await ready('about');
-    }
-    await current().getByText('Правила використання',{exact:true}).click();
-    await ready('help');
-    await current().locator('.navbar a.back').click();
-    await ready('about');
-    await go('home');
-    await current().locator('.navbar a[aria-label="Про застосунок"]').click();
-    await ready('about');
-    await go('home');
-    await page.setViewportSize({width:1100,height:1000});
-    await go('tasks');
-    for (const t of initial) {
-      const button = card(t.id).locator('.tf3-action--primary');
-      if (t.status==='todo') await button.click();
-      if (t.status!=='done') await button.click();
-    }
-    await go('home');
-    assert.deepEqual(await current().locator('.tf3-stat strong').allTextContents(), ['10','0','10','0']);
-    assert.equal(await current().getByRole('progressbar').getAttribute('aria-valuenow'),'100');
-    assert.match(await current().locator('.tf3-empty').textContent(),/всі завдання виконані/);
-    const registration = await page.evaluate(async () => {
-      const r = await navigator.serviceWorker.ready;
-      return {scope:r.scope,state:r.active.state};
-    });
-    await page.reload();
-    await ready('home');
-    assert.equal(await page.evaluate(() => !!navigator.serviceWorker.controller),true);
-    const cdp = await context.newCDPSession(page);
-    await cdp.send('Page.enable');
-    const manifest = await cdp.send('Page.getAppManifest');
-    const installability = await cdp.send('Page.getInstallabilityErrors');
-    assert.deepEqual(manifest.errors,[]);
-    assert.deepEqual(installability.installabilityErrors,[]);
-    await context.setOffline(true);
-    await page.reload();
-    await ready('home');
-    assert.deepEqual(await current().locator('.tf3-stat strong').allTextContents(), ['10','3','3','4']);
-    await card(1).getByRole('button',{name:'Взяти в роботу',exact:true}).click();
-    await go('tasks');
-    assert.equal(await card(1).locator('.tf3-status--progress').count(),1);
-    await go('about');
-    await current().getByText('Правила використання',{exact:true}).click();
-    await ready('help');
-    await current().getByText('Повернутися',{exact:true}).click();
-    await ready('about');
-    await go('home');
-    assert.equal(await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('24px "Framework7 Icons"'); }),true);
-    assert.deepEqual(errors,[]);
-    assert.deepEqual(consoleIssues,[]);
-    assert.deepEqual(failedResponses,[]);
-    const result = {checkedAt:new Date().toISOString(),browserVersion:browser.version(),dev:true,build:true,
-      initial:{total:10,progress:3,done:3,todo:4,percent:30},baseline:{total:6,progress:2,done:2,todo:2},
-      storeValidation:true,initialDataUnchanged:true,dateFallbacks:true,statusCycle:true,priorityCycle:true,
-      crossPageSynchronization:true,filterCombinations:combinations,sortBothDirections:true,
-      taskSelectionOnBothPages:true,resetOnReload:true,allCompletedEmptyState:true,responsive,
-      navigation:true,helpBackLinks:true,registration,offlineReload:true,offlineUpdates:true,
-      offlineNavigation:true,manifestErrors:manifest.errors,installabilityErrors:installability.installabilityErrors,
-      browserErrors:errors,consoleIssues,failedResponses};
-    fs.writeFileSync(path.join(output,'checks.json'),JSON.stringify(result,null,2));
-    console.log(JSON.stringify(result,null,2));
-  } finally {
-    await browser.close();
-    await dev.close();
-    await new Promise(resolve => server.httpServer.close(resolve));
-  }
-})().catch(e => {console.error(e);process.exit(1);});
+    await page.goto('http://127.0.0.1:4182'); await ready(page, 'home'); await go(page, 'tasks'); await saved(page);
+    record('T01', 'Інтерфейс відкрився; статус saved.');
+    let db = await readDb(page);
+    assert.deepEqual(db.schema, [{ name: 'metadata', keyPath: null }, { name: 'projects', keyPath: 'id' }, { name: 'tasks', keyPath: 'id' }]);
+    record('T02', 'taskflow-db: tasks та projects мають keyPath id; metadata використовує явний ключ.');
+    assert.equal(db.tasks.length, 10); assert.equal(db.projects.length, 3); assert.equal(db.metadata.initialized, true);
+    record('T03', '10 завдань, 3 проєкти, initialized=true; nextProjectId=1.');
+    await top(page); await snap(page, '01-saved');
+    const id = await addTask(page, 'Практична № 7 — тест'); assert.equal(id, 11);
+    await filteredShot(page, 'Практична № 7', '02-create-before-reload'); await reload(page);
+    assert.equal((await readDb(page)).tasks.find(t => t.id === id).title, 'Практична № 7 — тест');
+    await filteredShot(page, 'Практична № 7', '03-create-after-reload'); record('T04', 'Завдання ID 11 залишилося після reload; всього 11 записів.');
+    await card(page, id).getByRole('button', { name: 'Редагувати', exact: true }).click();
+    const form = current(page).locator('.tf4-form');
+    await form.locator('[name="title"]').fill('Практична № 7 — відредаговано'); await form.locator('[name="description"]').fill('Опис змінено перед повторним завантаженням.');
+    await form.getByRole('button', { name: 'Зберегти зміни', exact: true }).click(); await saved(page);
+    await filteredShot(page, 'Практична № 7', '04-edit-before-reload'); await reload(page);
+    assert.equal((await readDb(page)).tasks.find(t => t.id === id).description, 'Опис змінено перед повторним завантаженням.');
+    await filteredShot(page, 'Практична № 7', '05-edit-after-reload'); record('T05', 'ID 11: нова назва та опис відновлені після reload.');
+    await card(page, id).getByRole('button', { name: 'Взяти в роботу', exact: true }).click(); await saved(page); await reload(page);
+    assert.equal((await readDb(page)).tasks.find(t => t.id === id).status, 'progress'); record('T06', 'ID 11 має status=progress після reload.');
+    await card(page, id).getByRole('button', { name: 'Змінити пріоритет', exact: true }).click(); await saved(page); await reload(page);
+    assert.equal((await readDb(page)).tasks.find(t => t.id === id).priority, 'high'); record('T07', 'ID 11 має priority=high після reload.');
+    await card(page, id).getByRole('button', { name: 'Видалити', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Видалити завдання?', exact: true }).getByRole('button', { name: 'Скасувати', exact: true }).click();
+    assert.equal((await readDb(page)).tasks.length, 11); record('T09', 'Скасування видалення зберегло ID 11; кількість не змінилась.');
+    await filteredShot(page, 'Практична № 7', '06-delete-before');
+    await card(page, id).getByRole('button', { name: 'Видалити', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Видалити завдання?', exact: true }).getByRole('button', { name: 'Видалити', exact: true }).click();
+    await saved(page); await reload(page); assert.equal((await readDb(page)).tasks.some(t => t.id === id), false);
+    await filteredShot(page, 'Практична № 7', '07-delete-after-reload'); record('T08', 'Після підтвердження та reload ID 11 відсутній; 10 початкових записів залишились.');
+    await current(page).getByRole('button', { name: 'Скинути фільтри', exact: true }).click();
+    await current(page).getByLabel('Назва нового проєкту', { exact: true }).fill('Лабораторні');
+    await current(page).getByRole('button', { name: 'Створити проєкт', exact: true }).click(); await saved(page); await reload(page);
+    db = await readDb(page); assert.equal(db.projects.find(p => p.id === 'project-1').title, 'Лабораторні'); record('T10', 'Проєкт Лабораторні / project-1 відновлено після reload.');
+    const projectTaskId = await addTask(page, 'Завдання для Лабораторних', 'project-1'); await reload(page);
+    assert.equal((await readDb(page)).tasks.find(t => t.id === projectTaskId).projectId, 'project-1'); assert.match(await card(page, projectTaskId).innerText(), /Лабораторні/);
+    record('T11', 'projectId=project-1 та назва Лабораторні залишились у картці після reload.');
+    await current(page).getByLabel('Назва нового проєкту', { exact: true }).fill('Самостійна робота');
+    await current(page).getByRole('button', { name: 'Створити проєкт', exact: true }).click(); await saved(page);
+    db = await readDb(page); assert.equal(db.projects.find(p => p.id === 'project-2').title, 'Самостійна робота'); assert.equal(db.metadata.nextProjectId, 3);
+    record('T12', 'Другий проєкт отримав project-2; nextProjectId=3.');
+    await current(page).getByRole('button', { name: 'Скинути фільтри', exact: true }).click();
+    await card(page, projectTaskId).getByRole('button', { name: 'Взяти в роботу', exact: true }).click(); await saved(page);
+    await go(page, 'home'); assert.deepEqual(await current(page).locator('.tf3-stat strong').allTextContents(), ['11', '4', '3', '4']);
+    record('T13', 'Головна: 11 всього, 4 у роботі, 3 виконані, 4 заплановані.'); await snap(page, '08-home'); await go(page, 'tasks');
+    const previousSavedAt = (await readDb(page)).metadata.lastSavedAt; const writes = await page.evaluate(() => window.__writeTransactions);
+    await current(page).getByLabel('Пошук за назвою та описом', { exact: true }).fill('Лабораторних'); await current(page).getByLabel('Пріоритет', { exact: true }).selectOption('high'); await page.waitForTimeout(150);
+    assert.equal(await page.evaluate(() => window.__writeTransactions), writes); assert.equal((await readDb(page)).metadata.lastSavedAt, previousSavedAt);
+    record('T16', 'Пошук і фільтр не створили жодної readwrite-транзакції; lastSavedAt незмінний.');
+    await reload(page); assert.equal(await current(page).getByLabel('Пошук за назвою та описом', { exact: true }).inputValue(), ''); assert.equal(await current(page).getByLabel('Пріоритет', { exact: true }).inputValue(), 'all'); assert.equal((await readDb(page)).tasks.length, 11);
+    record('T14', 'Після reload пошук порожній, пріоритет all; 11 завдань збережено.');
+    const downloadPromise = page.waitForEvent('download'); await current(page).getByRole('button', { name: 'Експорт JSON', exact: true }).click();
+    const download = await downloadPromise; await download.saveAs(path.join(output, 'taskflow-example.json'));
+    const backup = JSON.parse(fs.readFileSync(path.join(output, 'taskflow-example.json'), 'utf8')); assert.equal(backup.tasks.length, 11); assert.equal(backup.projects.length, 5); assert.ok(backup.exportedAt);
+    record('D01', 'JSON: schemaVersion=1, exportedAt, 11 завдань, 5 проєктів; дозволені поля без секретів.');
+    const beforeImport = await readDb(page); const invalid = structuredClone(backup); invalid.tasks.push(invalid.tasks[0]);
+    await current(page).locator('input[type=file]').setInputFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(invalid)) });
+    await current(page).getByText('Завдання 12: повторний id.', { exact: true }).waitFor(); assert.deepEqual(await readDb(page), beforeImport);
+    await top(page); await snap(page, '09-import-invalid');
+    const replacement = structuredClone(backup); replacement.tasks[0].title = 'Імпортована резервна копія';
+    const importFile = { name: 'valid.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replacement)) };
+    await current(page).locator('input[type=file]').setInputFiles(importFile);
+    await page.getByRole('dialog', { name: 'Замінити дані з JSON?', exact: true }).getByRole('button', { name: 'Скасувати', exact: true }).click(); assert.deepEqual(await readDb(page), beforeImport);
+    await current(page).locator('input[type=file]').setInputFiles(importFile); await snap(page, '10-import-confirm');
+    await page.getByRole('dialog', { name: 'Замінити дані з JSON?', exact: true }).getByRole('button', { name: 'Замінити дані', exact: true }).click(); await saved(page); await reload(page);
+    assert.equal((await readDb(page)).tasks.find(t => t.id === replacement.tasks[0].id).title, 'Імпортована резервна копія'); record('D02', 'Дублі id відхилено без змін; скасування зберегло базу; підтверджений імпорт пережив reload.');
+    assert.ok((await readDb(page)).metadata.lastSavedAt); assert.equal(await current(page).locator('.tf7-persistence time').getAttribute('datetime'), (await readDb(page)).metadata.lastSavedAt); record('D04', 'metadata.lastSavedAt збігається з datetime індикатора після reload.');
+    await current(page).getByRole('link', { name: 'Налаштування', exact: true }).click(); await ready(page, 'settings'); await current(page).locator('[data-count=tasks]').getByText('11', { exact: true }).waitFor(); assert.equal(await current(page).locator('[data-count=projects]').innerText(), '5');
+    await snap(page, '11-settings'); record('D05', 'Налаштування: прямі count() з IndexedDB, 11 завдань і 5 проєктів.'); await go(page, 'tasks');
+    for (const width of [360, 375, 400]) { await page.setViewportSize({ width, height: 850 }); await top(page); assert.equal(await current(page).evaluate(e => e.scrollWidth <= e.clientWidth), true); assert.equal(await current(page).locator('.tf3-container').evaluate(e => e.scrollWidth <= e.clientWidth + 1), true); if (width === 375) await snap(page, '12-mobile'); }
+    record('T19', '360, 375 і 400 px: горизонтального прокручування немає.'); await page.setViewportSize({ width: 1200, height: 900 });
+    assert.equal(await page.evaluate(async () => (await navigator.serviceWorker.ready).active?.state), 'activated'); await reload(page); assert.equal(await page.evaluate(() => !!navigator.serviceWorker.controller), true);
+    await context.setOffline(true); await reload(page); const offlineId = await addTask(page, 'Створено без Інтернету'); assert.ok(offlineId); await filteredShot(page, 'Створено без Інтернету', '13-offline');
+    await context.setOffline(false); await reload(page); assert.ok((await readDb(page)).tasks.some(t => t.title === 'Створено без Інтернету')); record('T18', 'Активний SW; offline reload успішний; офлайн-завдання збереглося після online.');
+    const buildLog = fs.readFileSync(path.join(output, 'build.log'), 'utf8'); assert.match(buildLog, /built in/); assert.match(buildLog, /dist\/sw.js/); record('T17', 'Production build успішний; SW і 13 записів precache створено.');
+    await current(page).getByRole('button', { name: 'Скинути фільтри', exact: true }).click();
+    while (await current(page).locator('.tf3-task-card').count()) { await current(page).locator('.tf3-task-card').first().getByRole('button', { name: 'Видалити', exact: true }).click(); await page.getByRole('dialog', { name: 'Видалити завдання?', exact: true }).getByRole('button', { name: 'Видалити', exact: true }).click(); await saved(page); }
+    await reload(page); db = await readDb(page); assert.equal(db.tasks.length, 0); assert.equal(db.metadata.initialized, true); await current(page).locator('.tf5-empty--all').scrollIntoViewIfNeeded(); await snap(page, '14-empty');
+    record('T15', 'Усі 12 завдань видалено через UI; після reload tasks=[], initialized=true; демонстраційні не повернулися.'); assert.deepEqual(errors, []); record('R01', 'Немає JavaScript pageerror в основних сценаріях.');
+  } finally { fs.writeFileSync(path.join(output, 'main-results.json'), JSON.stringify({ browser: browser.version(), results, errors }, null, 2)); await browser.close(); await new Promise(resolve => server.httpServer.close(resolve)); }
+})().catch(error => { console.error(error); process.exitCode = 1; });

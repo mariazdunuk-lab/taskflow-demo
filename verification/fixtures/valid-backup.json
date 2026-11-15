@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "exportedAt": "2026-11-12T20:53:37.189Z",
+  "tasks": [
+    {
+      "id": 1,
+      "title": "Створити макет картки завдання",
+      "description": "Розробити компонент TaskCard для TaskFlow.",
+      "status": "todo",
+      "priority": "high",
+      "category": "study",
+      "dueDate": "2026-10-23",
+      "projectId": "general"
+    },
+    {
+      "id": 2,
+      "title": "Налаштувати навігацію",
+      "description": "Реалізувати Navbar, Toolbar та переходи.",
+      "status": "done",
+      "priority": "medium",
+      "category": "study",
+      "dueDate": "2026-10-24",
+      "projectId": "general"
+    },
+    {
+      "id": 3,
+      "title": "Створити індикатор статусу",
+      "description": "Розробити компонент StatusBadge.",
+      "status": "progress",
+      "priority": "high",
+      "category": "study",
+      "dueDate": "2026-10-25",
+      "projectId": "general"
+    },
+    {
+      "id": 4,
+      "title": "Реалізувати фільтрацію завдань",
+      "description": "Додати фільтри за статусом і пріоритетом.",
+      "status": "todo",
+      "priority": "medium",
+      "category": "study",
+      "dueDate": "2026-10-27",
+      "projectId": "general"
+    },
+    {
+      "id": 5,
+      "title": "Створити адаптивний інтерфейс",
+      "description": "Налаштувати вигляд на різних екранах.",
+      "status": "progress",
+      "priority": "low",
+      "category": "study",
+      "dueDate": "2026-10-29",
+      "projectId": "general"
+    },
+    {
+      "id": 6,
+      "title": "Підготувати структуру PWA",
+      "description": "Налаштувати початковий проєкт.",
+      "status": "done",
+      "priority": "low",
+      "category": "study",
+      "dueDate": "2026-10-30",
+      "projectId": "general"
+    },
+    {
+      "id": 7,
+      "title": "Перевірити PWA офлайн",
+      "description": "Відкрити зібраний застосунок без мережі та перевірити переходи.",
+      "status": "todo",
+      "priority": "low",
+      "category": "study",
+      "dueDate": "2026-10-31",
+      "projectId": "general"
+    },
+    {
+      "id": 8,
+      "title": "Перевірити контрастність інтерфейсу",
+      "description": "Перевірити читабельність тексту, індикаторів і кнопок.",
+      "status": "progress",
+      "priority": "medium",
+      "category": "study",
+      "dueDate": "2026-11-01",
+      "projectId": "general"
+    },
+    {
+      "id": 9,
+      "title": "Підключити Framework7 Icons",
+      "description": "Додати іконки для пунктів основної навігації.",
+      "status": "done",
+      "priority": "high",
+      "category": "study",
+      "dueDate": "2026-10-22",
+      "projectId": "general"
+    },
+    {
+      "id": 10,
+      "title": "Підготувати демонстрацію проєкту",
+      "description": "Показати фільтри, зміну даних і роботу на вузькому екрані.",
+      "status": "todo",
+      "priority": "medium",
+      "category": "study",
+      "dueDate": "2026-11-02",
+      "projectId": "general"
+    }
+  ],
+  "projects": [
+    {
+      "id": "general",
+      "title": "Загальні"
+    },
+    {
+      "id": "study",
+      "title": "Навчання"
+    },
+    {
+      "id": "personal",
+      "title": "Особисті"
+    }
+  ],
+  "nextProjectId": 1
+}

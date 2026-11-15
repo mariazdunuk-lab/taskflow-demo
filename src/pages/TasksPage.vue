@@ -9,8 +9,75 @@ import TaskCounter from '../components/TaskCounter.vue';
 import TaskDetails from '../components/TaskDetails.vue';
 import { useTasksStore } from '../store/tasks.js';
 import { useProjectsStore } from '../store/projects.js';
+import { persistenceState, retrySave, makeSnapshot, replaceSnapshot } from '../services/persistence.js';
+import { createBackup, parseBackup } from '../services/backup.js';
+import '../css/persistence.css';
 import '../css/task-form.css';
 import '../css/task-list.css';
+
+const fileInput = ref(null);
+const importDialog = ref(null);
+const importDialogId = useId();
+const pendingImport = ref(null);
+const backupMessage = ref('');
+const backupError = ref(false);
+const saveMessage = computed(() => {
+  if (persistenceState.status === 'loading') return 'Завантаження локальних даних…';
+  if (persistenceState.status === 'saving') return 'Збереження змін…';
+  if (persistenceState.status === 'saved') return 'Усі зміни збережено в цьому браузері.';
+  return persistenceState.error || 'Помилка локального збереження.';
+});
+const savedTime = computed(() => persistenceState.lastSavedAt ? new Date(persistenceState.lastSavedAt).toLocaleString('uk-UA') : '');
+
+function exportJson() {
+  const blob = new Blob([createBackup(makeSnapshot())], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `taskflow-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  backupError.value = false;
+  backupMessage.value = 'JSON із поточними завданнями та проєктами експортовано.';
+}
+
+async function selectImport(event) {
+  const file = event.target.files?.[0];
+  event.target.value = '';
+  if (!file) return;
+  backupMessage.value = '';
+  try {
+    if (file.size > 5 * 1024 * 1024) throw new Error('Максимальний розмір JSON — 5 МБ.');
+    pendingImport.value = parseBackup(await file.text());
+    await nextTick();
+    importDialog.value?.showModal();
+  } catch (error) {
+    pendingImport.value = null;
+    backupError.value = true;
+    backupMessage.value = error.message;
+  }
+}
+
+function cancelImport() {
+  importDialog.value?.close();
+  pendingImport.value = null;
+}
+
+function confirmImport() {
+  try {
+    replaceSnapshot(pendingImport.value);
+    formVisible.value = false;
+    editingId.value = null;
+    selectedTaskId.value = null;
+    backupError.value = false;
+    backupMessage.value = 'Дані імпортовано. Дочекайтеся повідомлення про збереження.';
+    cancelImport();
+  } catch (error) {
+    backupError.value = true;
+    backupMessage.value = error.message;
+    cancelImport();
+  }
+}
 
 const taskStore = useTasksStore();
 const projectStore = useProjectsStore();
@@ -164,7 +231,7 @@ async function confirmDelete() {
   listHeading.value?.focus({ preventScroll: true });
 }
 
-onBeforeUnmount(() => { deleteDialog.value?.close(); bulkDialog.value?.close(); });
+onBeforeUnmount(() => { deleteDialog.value?.close(); bulkDialog.value?.close(); importDialog.value?.close(); });
 </script>
 
 <template>
@@ -178,6 +245,21 @@ onBeforeUnmount(() => { deleteDialog.value?.close(); bulkDialog.value?.close(); 
         <p>Знаходьте, впорядковуйте та редагуйте завдання. Керуйте виконанням і видаляйте зайве.</p>
         <button type="button" class="tf4-new-task" @click="createTask">+ Додати завдання</button>
       </header>
+      <section class="tf7-persistence" :class="`tf7-persistence--${persistenceState.status}`" role="status" aria-live="polite" aria-label="Локальне збереження">
+        <strong>Локальне збереження</strong>
+        <div class="tf7-persistence-message">
+          <span>{{ saveMessage }}</span>
+          <time v-if="savedTime" :datetime="persistenceState.lastSavedAt">Останнє збереження: {{ savedTime }}</time>
+        </div>
+        <button v-if="persistenceState.canRetry" type="button" class="tf5-btn" @click="retrySave">Повторити збереження</button>
+      </section>
+      <section class="tf7-backup" aria-label="Резервна копія">
+        <button type="button" class="tf5-btn" @click="exportJson">Експорт JSON</button>
+        <button type="button" class="tf5-btn" :disabled="persistenceState.status === 'loading' || (persistenceState.status === 'error' && !persistenceState.canRetry)" @click="fileInput?.click()">Імпорт JSON</button>
+        <input ref="fileInput" type="file" accept=".json,application/json" hidden @change="selectImport" />
+        <f7-link href="/settings/" class="tf5-btn">Налаштування</f7-link>
+        <p v-if="backupMessage" :class="{ 'tf7-error': backupError }" :role="backupError ? 'alert' : 'status'">{{ backupMessage }}</p>
+      </section>
       <section class="tf5-panel tf6-project-panel" aria-label="Мої проєкти">
         <h2>Мої проєкти</h2>
         <div class="tf6-project-list">
@@ -234,8 +316,17 @@ onBeforeUnmount(() => { deleteDialog.value?.close(); bulkDialog.value?.close(); 
           <button type="button" class="tf5-btn" @click="resetFilters">Показати всі завдання</button>
         </div>
       </section>
-      <p class="tf3-state-note">Зміни діють до повного перезавантаження застосунку.</p>
+      <p class="tf3-state-note">Перед закриттям сторінки дочекайтеся повідомлення «Усі зміни збережено».</p>
     </main>
+    <dialog v-if="pendingImport" ref="importDialog" class="tf3-dialog tf5-delete-dialog"
+      :aria-labelledby="`${importDialogId}-title`" @cancel.prevent="cancelImport">
+      <h2 :id="`${importDialogId}-title`">Замінити дані з JSON?</h2>
+      <p>Поточні завдання і проєкти буде замінено. У файлі: {{ pendingImport.tasks.length }} завдань, {{ pendingImport.projects.length }} проєктів. За потреби спочатку експортуйте поточні дані.</p>
+      <div class="tf5-controls-actions">
+        <button type="button" class="tf5-btn" autofocus @click="cancelImport">Скасувати</button>
+        <button type="button" class="tf5-btn tf5-danger" @click="confirmImport">Замінити дані</button>
+      </div>
+    </dialog>
     <TaskDetails v-if="selectedTask" :task="selectedTask" @close="selectedTaskId = null" />
     <dialog v-if="pendingBulkProject" ref="bulkDialog" class="tf3-dialog tf5-delete-dialog"
       :aria-labelledby="`${bulkDialogId}-title`" @cancel.prevent="cancelBulkChange">

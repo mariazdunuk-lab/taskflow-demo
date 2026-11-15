@@ -1,0 +1,53 @@
+{
+  "passed": 12,
+  "results": [
+    {
+      "id": "S01 initial state and fallback",
+      "passed": true
+    },
+    {
+      "id": "S02 project validation and unique IDs",
+      "passed": true
+    },
+    {
+      "id": "S03 validation and project normalization",
+      "passed": true
+    },
+    {
+      "id": "S04 CRUD and reactive references",
+      "passed": true
+    },
+    {
+      "id": "S05 cross-store project statistics",
+      "passed": true
+    },
+    {
+      "id": "S06 combined filters and search",
+      "passed": true
+    },
+    {
+      "id": "S07 all sorts preserve source order",
+      "passed": true
+    },
+    {
+      "id": "S08 optional dates sort last",
+      "passed": true
+    },
+    {
+      "id": "S09 bulk action includes hidden and done tasks",
+      "passed": true
+    },
+    {
+      "id": "S10 action subscriptions and invalid input",
+      "passed": true
+    },
+    {
+      "id": "S11 reset all filters",
+      "passed": true
+    },
+    {
+      "id": "S12 new app restores demonstration state",
+      "passed": true
+    }
+  ]
+}

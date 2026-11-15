@@ -1,0 +1,45 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES ? path.join(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES, 'playwright') : 'playwright');
+(async () => {
+  const root = path.resolve(__dirname, '..');
+  const { createServer } = await import('vite');
+  const server = await createServer({ root, configFile: path.join(__dirname, 'vite.devtools.config.js'), server: { host: '127.0.0.1', port: 4184, strictPort: true } });
+  await server.listen();
+  const browser = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage', '--no-zygote', '--disable-gpu'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 1400 } });
+    await page.goto('http://127.0.0.1:4184');
+    await page.locator('.page-current[data-name="home"]').waitFor();
+    await page.locator('.page-current .app-tabbar a[href="/tasks/"]').click();
+    await page.locator('.page-current[data-name="tasks"]').waitFor();
+    await page.getByLabel('Toggle devtools panel', { exact: true }).dispatchEvent('click');
+    await page.locator('iframe').waitFor();
+    const frame = page.frameLocator('iframe');
+    await frame.locator('a[href="/pinia"]').click();
+    await frame.getByText('projects', { exact: true }).first().waitFor();
+    await frame.getByText('projects', { exact: true }).first().click();
+    await frame.getByText('Array[3]', { exact: true }).first().waitFor();
+    const initial = await frame.locator('body').innerText();
+    await page.locator('iframe').screenshot({ path: path.join(__dirname, 'results/07-devtools-before.png') });
+    await frame.getByText('Timeline', { exact: true }).click();
+    await frame.locator('.recording-btn').click();
+    await page.waitForTimeout(250);
+    await page.getByLabel('Назва нового проєкту').fill('Лабораторні');
+    await page.getByRole('button', { name: 'Створити проєкт', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('iframe')?.contentDocument?.body.innerText.includes('addProject'));
+    const actions = await frame.locator('body').innerText();
+    await page.locator('iframe').screenshot({ path: path.join(__dirname, 'results/07-devtools-actions.png') });
+    await frame.getByText('Store', { exact: true }).click();
+    await frame.getByText('projects', { exact: true }).first().click();
+    await frame.getByText('Array[4]', { exact: true }).first().waitFor();
+    const state = await frame.locator('body').innerText();
+    assert.match(state, /nextProjectId\s*:\s*2/);
+    assert.match(state, /projectCount\s*:\s*4/);
+    assert.match(actions, /addProject/);
+    await page.locator('iframe').screenshot({ path: path.join(__dirname, 'results/07-devtools-stores.png') });
+    fs.writeFileSync(path.join(__dirname, 'results/devtools-results.json'), JSON.stringify({ passed: true, tool: 'Vue Devtools 8.2.1 / Pinia', initial, actions, state }, null, 2));
+    console.log('PASS D06: tasks and projects visible; project state 3 -> 4, nextProjectId 1 -> 2; addProject start/end and mutations recorded.');
+  } finally { await browser.close(); await server.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });

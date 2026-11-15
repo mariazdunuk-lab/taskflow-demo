@@ -1,0 +1,65 @@
+{
+  "environment": "Node.js + fake-indexeddb; не замінює браузерні перевірки",
+  "results": [
+    {
+      "id": "P01",
+      "name": "Схема і перший запуск",
+      "passed": true
+    },
+    {
+      "id": "P02",
+      "name": "Атомарний rollback під час DataCloneError",
+      "passed": true
+    },
+    {
+      "id": "P03",
+      "name": "Точковий delete і збереження metadata",
+      "passed": true
+    },
+    {
+      "id": "P04",
+      "name": "Строга перевірка JSON",
+      "passed": true
+    },
+    {
+      "id": "P05",
+      "name": "Hydration і відновлення лічильника",
+      "passed": true
+    },
+    {
+      "id": "P06",
+      "name": "Збереження CRUD і послідовна черга",
+      "passed": true
+    },
+    {
+      "id": "P07",
+      "name": "Фільтри не записуються",
+      "passed": true
+    },
+    {
+      "id": "P08",
+      "name": "Помилка запису і повторна спроба",
+      "passed": true
+    },
+    {
+      "id": "P09",
+      "name": "Порожній snapshot без повторного seed",
+      "passed": true
+    },
+    {
+      "id": "P10",
+      "name": "Невдале читання не перезаписує базу",
+      "passed": true
+    },
+    {
+      "id": "P11",
+      "name": "Підрахунок із бази",
+      "passed": true
+    },
+    {
+      "id": "P12",
+      "name": "Два незалежні знімки і конфлікт останнього запису",
+      "passed": true
+    }
+  ]
+}

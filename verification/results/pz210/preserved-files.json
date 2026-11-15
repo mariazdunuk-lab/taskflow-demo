@@ -1,0 +1,72 @@
+[
+  {
+    "file": "src/store/tasks.js",
+    "unchanged": true,
+    "sha256": "75fa3914af58a73b3728d5190b9a7687e19187bfe29ccaee624b5422540a1cbf"
+  },
+  {
+    "file": "src/store/projects.js",
+    "unchanged": true,
+    "sha256": "1d762ac339b7590b075f6a86534b7be3262802730b4c08ebf480e47f09ab1a78"
+  },
+  {
+    "file": "src/data/tasks.js",
+    "unchanged": true,
+    "sha256": "0c39fa8dda4d33a4eccc6a1366cc31a28ac7c7115e688ec062cb86c07b28b331"
+  },
+  {
+    "file": "src/App.vue",
+    "unchanged": true,
+    "sha256": "2772899074f636ea85480d2a031f256ba3ed160eb1f7fff3bb87a3242f3ec338"
+  },
+  {
+    "file": "src/components/AppTabbar.vue",
+    "unchanged": true,
+    "sha256": "63b5bcfe6e3cfd094d60606d96881cefb29b32ce8c620eeabfcea715898f75e8"
+  },
+  {
+    "file": "src/components/TaskCard.vue",
+    "unchanged": true,
+    "sha256": "971ebbf633f8cda83ca932787ecdd8660f17b2734608041775312b8510e89165"
+  },
+  {
+    "file": "src/components/TaskForm.vue",
+    "unchanged": true,
+    "sha256": "54da6b2f346388dfe7be286b248b02ebba17851ad4674de4eff689b5919a1e3f"
+  },
+  {
+    "file": "src/components/TaskListControls.vue",
+    "unchanged": true,
+    "sha256": "7271d328e7f300767cc536d2b3a50bd1654432cf7a628c11f24fbdee0507f4b4"
+  },
+  {
+    "file": "src/components/StatusBadge.vue",
+    "unchanged": true,
+    "sha256": "035bb2cb4045b6c672823e53c619baa692ed8aa4d3c3e9f9ffdd2dd3a3343c86"
+  },
+  {
+    "file": "src/components/PriorityBadge.vue",
+    "unchanged": true,
+    "sha256": "badc019e632cd4a8078a143e6190972d931e1f1abdef9bb3f7722a9cf0fadf1a"
+  },
+  {
+    "file": "src/css/app.css",
+    "unchanged": true,
+    "sha256": "80bdf5aa57a3bb115bfb07daf75fe0907aa4a733f652ac1b83127dbad7cc18f1"
+  },
+  {
+    "file": "src/css/task-components.css",
+    "unchanged": true,
+    "sha256": "80c96c5a08bf388515d2ef24d2b5ee397aeb2f5ec979944406ef65791bec69c2"
+  },
+  {
+    "file": "vite.config.js",
+    "unchanged": true,
+    "sha256": "75fc8e8d98d95b3371bdaed44b1c9a653293f18d42ab73e6ea7fb94ca72b0a0b"
+  },
+  {
+    "file": "wrangler.jsonc",
+    "unchanged": true,
+    "sha256": "015b531e0c7b7f4c6cf83e853676bf0588040343407f74c4e7848b9ced366cc2"
+  }
+]

@@ -1,0 +1,38 @@
+{
+  "date": "2026-11-12",
+  "environment": "Chrome, local preview http://127.0.0.1:4173/",
+  "method": "UI observations through browser controls; not the standalone Playwright suite",
+  "passed": [
+    "T01",
+    "T04",
+    "T05",
+    "T06",
+    "T07",
+    "T08",
+    "T09",
+    "T10",
+    "T11",
+    "T12",
+    "T13",
+    "T14",
+    "T16",
+    "D04",
+    "D05",
+    "D06"
+  ],
+  "module_only": [
+    "T02",
+    "T03",
+    "T15",
+    "D02 validation",
+    "D03"
+  ],
+  "not_confirmed": [
+    "T18 offline",
+    "T19 360–400 px",
+    "D02 full file chooser import flow",
+    "T15 delete all via UI",
+    "DevTools screenshots"
+  ],
+  "D06": "Two stale tabs; after B saves and A reloads: A-only record absent, B record present; last writer snapshot overwrites prior state."
+}
