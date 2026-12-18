@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "wrangler dev --local",
     "build": "wrangler deploy --dry-run --outdir dist",
-    "test": "node verification/d1-check.mjs"
+    "test": "node verification/auth-check.mjs"
   },
   "devDependencies": {"wrangler": "4.151.1"}
 }

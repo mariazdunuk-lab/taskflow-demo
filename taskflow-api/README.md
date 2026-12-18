@@ -1,37 +1,27 @@
-# TaskFlow API з Cloudflare D1
+# TaskFlow API. ПЗ 2.14
 
-`src/index.js` передає запит в `handleApi()`. Worker працює локально на `127.0.0.1:8787`. Прив’язка `env.DB` веде до D1 `taskflow-db`. Міграція створює `projects` і `tasks` з індексами для `projectId` і `status`.
-
-## Команди
-
-```powershell
-npm.cmd ci
-npx.cmd wrangler d1 migrations apply taskflow-db --local
-npx.cmd wrangler d1 migrations list taskflow-db --local
-npm.cmd run dev
-```
-
-`npm.cmd test` запускає тестовий Worker на порту 8790 з окремим тимчасовим станом D1. Щоб записати фактичні тіла, статуси і заголовки у файл, виконай `npm.cmd test -- d1-results.json`. `npm.cmd run build` створює локальну збірку Worker через `--dry-run`. Каталог `.wrangler/state` містить стан D1 між перезапусками.
+Worker слухає `127.0.0.1:8787`. `src/index.js` виконує маршрутизацію, `auth.js` обслуговує користувачів і сесії, `resources.js` відповідає за авторизований CRUD. `http.js` формує відповіді й перевіряє тіло запиту. Для запуску виконай `npm.cmd ci`, `npx.cmd wrangler d1 migrations apply DB --local` та `npm.cmd run dev`.
 
 ## Контракт
 
-| Метод і шлях | Відповідь |
+| Метод і шлях | Результат |
 | --- | --- |
-| `GET /api/health` | `200`, `{"status":"ok","service":"taskflow-api","database":"connected"}`. |
-| `GET /api/projects`, `GET /api/tasks` | `200`, `{"data":[...]}`. Список завдань також повертає `total`, `limit` і `offset`. |
-| `GET /api/projects/{id}`, `GET /api/tasks/{id}` | `200`, `{"data":{...}}`. |
-| `POST /api/projects`, `POST /api/tasks` | `201`, запис з UUID і заголовок `Location`. |
-| `PUT /api/projects/{id}`, `PUT /api/tasks/{id}` | `200`, заміна редагованих полів. `createdAt` зберігається, `updatedAt` оновлюється. |
-| `DELETE /api/projects/{id}`, `DELETE /api/tasks/{id}` | `204`, порожнє тіло. Після видалення проєкту `projectId` його завдань стає `null`. |
-| `GET /api/statistics` | `200`, лічильники `todo`, `in_progress` і `done` та загальна кількість. |
-| `OPTIONS /api/tasks` | `204`, заголовки CORS для дозволеного локального origin. |
+| `GET /api/health` | 200, стан Worker та D1. |
+| `POST /api/auth/register` | 201, `{token,user}`. Повторний email дає 409. |
+| `POST /api/auth/login` | 200, `{token,user}`. Неправильні дані дають 401, перевищення ліміту дає 429 і `Retry-After`. |
+| `GET /api/auth/me` | 200, `{id,email}` чинної сесії. |
+| `POST /api/auth/logout` | 200, `{ok:true}`, поточну сесію відкликано. |
+| `GET /api/projects` і `GET /api/tasks` | 200, масив власних записів у `data`. Список завдань повертає також пагінацію. |
+| `POST /api/projects` і `POST /api/tasks` | 201, `{data}` та заголовок `Location`. |
+| `GET / PUT /api/projects/{id}` або `/api/tasks/{id}` | 200, `{data}` для власного запису. |
+| `DELETE /api/projects/{id}` або `/api/tasks/{id}` | 200, `{ok:true}`. Проєкт із завданнями дає 409. |
+| `GET /api/statistics` і `GET /api/stats` | 200, агрегати лише за завданнями власника. |
+| `POST /api/tasks/validate` | 200 для правильно заповненої форми з чинною сесією. |
 
-Під час `POST` або `PUT` API приймає `Content-Type: application/json`. Обов’язкові поля — `name` для проєкту або `title` для завдання. Межі довжини після очищення пробілів — 100 і 150 відповідно, для опису — 2000. Статуси — `todo`, `in_progress`, `done`. Пріоритети — `low`, `medium`, `high`. Якщо опис, статус, пріоритет і проєкт не задані, підставляються `""`, `todo`, `medium` і `null`. Для повного редагування надішли всі поля форми.
+Для приватного маршруту потрібен `Authorization: Bearer <token>`. Прострочений чи відкликаний токен дає 401. Власник береться з D1-сесії. Чужий і відсутній запис дають 404. Екран отримує дані в форматі ПЗ 2.13. `projectId` — UUID проєкту чи `null`. У вхідному JSON також приймається `project_id` з методички. Сервер заповнює `owner_id` самостійно.
 
-Фільтри завдань — `status`, `q` (фрагмент назви), `priority`. Пагінація приймає `limit` від 1 до 100 (стандартно 50), `offset` від 0 до 1 000 000 (стандартно 0). Символи `%` й `_` у пошуку порівнюються буквально. `total` є кількістю збігів до пагінації. Для SQL-значень використано `prepare().bind()`.
+## Міграція і сесії
 
-`400` означає некоректний JSON, поле або параметр, `404` — відсутній запис чи маршрут, `405` — непідтримуваний метод, `415` — помилковий тип вмісту, `500` — внутрішню помилку. Формат помилки CRUD — `{"error":"..."}`.
+`0002_auth.sql` створює `users`, `sessions` та поля `owner_id` у двох наявних таблицях. Початкова схема 2.13 зберігає UUID, опис і часові поля. `0003_login_limits.sql` зберігає до п’яти спроб входу за п’ять хвилин для хешу нормалізованої адреси. Ліміт виконується в транзакції D1. У D1 зберігаються похідний ключ scrypt із сіллю і SHA-256 випадкового 256-бітного токена. Строк дії сесії становить 8 годин.
 
-Додатковий маршрут ПЗ 2.12 `POST /api/tasks/validate` продовжує перевіряти форму без запису. `GET /api/stats` зберігає назву лічильника `progress` для старого клієнта, підрахунок іде з D1. Попередній `verification/api-check.mjs` перевіряє контракт демонстраційної версії ПЗ 2.12. Для нової версії використовуй `npm.cmd test`.
-
-CORS дозволяє `http://localhost:5173` та `http://127.0.0.1:5173`. Публікація Worker потребує авторизації користувачів.
+`npm.cmd test` проганяє міграцію з даних 2.13 і сценарії двох тестових акаунтів на локальному Worker. Вивід сценарію реєстрації показує лише замасковане поле токена. `npm.cmd run build` збирає Worker через dry-run. `verification/d1-check.mjs` та `verification/api-check.mjs` містять перевірки попередніх практичних. Поточний контракт перевіряє `verification/auth-check.mjs`.

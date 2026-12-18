@@ -1,33 +1,4 @@
-const apiUrl = (import.meta.env?.VITE_API_URL || 'http://127.0.0.1:8787').replace(/\/+$/, '');
-
-async function request(path, method = 'GET', body) {
-  let response;
-  try {
-    response = await fetch(`${apiUrl}/api${path}`, {
-      method,
-      headers: body === undefined
-        ? { Accept: 'application/json' }
-        : { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(10_000),
-    });
-  } catch (cause) {
-    const message = cause.name === 'TimeoutError'
-      ? 'Сервер не відповів за 10 секунд.'
-      : 'Не вдалося підключитися до TaskFlow API. Перевірте, чи працює Worker.';
-    throw new Error(message, { cause });
-  }
-
-  if (response.status === 204) return null;
-  const payload = await response.json().catch(() => null);
-  if (!response.ok) {
-    const error = new Error(payload?.error ?? `HTTP ${response.status}`);
-    error.status = response.status;
-    throw error;
-  }
-  if (!payload || typeof payload !== 'object') throw new Error('API повернув некоректну JSON-відповідь.');
-  return payload;
-}
+import { api as request } from './secureApi.js';
 
 function resource(name) {
   const path = `/${name}`;
