@@ -39,6 +39,9 @@ function handleTaskSelect({ id }) {
         <p class="tf3-eyebrow">TASKFLOW · ГОЛОВНА</p>
         <h1>Панель керування</h1>
         <p>Стежте за виконанням завдань і починайте з найважливішого. Проєктів: {{ projectCount }}.</p>
+        <div class="tf3-card-actions">
+          <f7-link href="/server-data/" class="tf3-action tf3-action--primary">Серверні дані</f7-link>
+        </div>
       </header>
       <section class="tf3-stat-grid" aria-label="Статистика завдань">
         <div class="tf3-stat"><span class="tf3-stat-label">Усього завдань</span><strong>{{ totalTasks }}</strong></div>
