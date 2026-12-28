@@ -34,11 +34,13 @@ export function textField(value, field, maxLength, required = false) {
 
 export function responses(request) {
   const origin = request.headers.get('Origin');
-  const originAllowed = origin === null || origins.has(origin);
+  const url = new URL(request.url);
+  const local = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
+  const originAllowed = origin === null || origin === url.origin || (local && origins.has(origin));
   const headers = { Vary: 'Origin', 'Cache-Control': 'no-store' };
   if (origin && originAllowed) {
     headers['Access-Control-Allow-Origin'] = origin;
-    headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, DELETE, OPTIONS';
+    headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, PATCH, DELETE, OPTIONS';
     headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization';
     headers['Access-Control-Max-Age'] = '600';
   }

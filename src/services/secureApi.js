@@ -16,9 +16,12 @@ const messages = {
   Unauthorized: 'Сесію завершено. Увійдіть ще раз.',
 };
 
-export async function api(path, method = 'GET', data) {
+export async function api(path, method = 'GET', data, tokenForSync) {
   const publicAuth = path === '/auth/login' || path === '/auth/register';
   const token = publicAuth ? null : session.get();
+  if (tokenForSync !== undefined && tokenForSync !== token) {
+    throw new Error('Сесію змінено. Відкрийте дошку повторно.');
+  }
   let response;
   try {
     response = await fetch(`/api${path}`, {

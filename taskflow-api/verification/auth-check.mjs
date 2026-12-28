@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { checkBoardStatus } from './board-check.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const cli = join(root, 'node_modules/wrangler/bin/wrangler.js');
@@ -50,9 +51,18 @@ async function migrateFromPreviousSchema() {
   await sql(`INSERT INTO tasks (id, title, projectId, createdAt, updatedAt)
     VALUES ('legacy-task', 'Завдання ПЗ 2.13', 'legacy-project', '2026-12-15T09:00:00Z', '2026-12-15T09:00:00Z');`, legacy);
 
+  for (const migration of ['0002_auth.sql', '0003_login_limits.sql']) {
+    await copyFile(join(root, 'migrations', migration), join(migrations, migration));
+  }
+  await wrangler('d1', 'migrations', 'apply', 'DB', '--local', '--persist-to', state, ...legacy);
+  await sql("INSERT INTO users (id, email, password_hash, salt) VALUES ('migration-owner', 'migration@example.test', 'fixture', 'fixture');", legacy);
+  await sql(`INSERT INTO tasks (id, title, status, owner_id, createdAt, updatedAt)
+    VALUES ('auth-task', 'Запис ПЗ 2.14', 'in_progress', 'migration-owner', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`, legacy);
+
   await wrangler('d1', 'migrations', 'apply', 'DB', '--local', '--persist-to', state);
   recorded.migration.applied = (await sql('SELECT name FROM d1_migrations ORDER BY id;')).map(row => row.name);
-  assert.deepEqual(recorded.migration.applied, ['0001_initial.sql', '0002_auth.sql', '0003_login_limits.sql']);
+  assert.deepEqual(recorded.migration.applied,
+    ['0001_initial.sql', '0002_auth.sql', '0003_login_limits.sql', '0004_status_revision.sql']);
   recorded.migration.after = {};
   for (const table of ['users', 'sessions', 'projects', 'tasks', 'login_limits']) {
     recorded.migration.after[table] = (await sql(`PRAGMA table_info(${table});`)).map(row => row.name);
@@ -62,7 +72,9 @@ async function migrateFromPreviousSchema() {
   assert.equal(legacyProject.owner_id, null);
   assert.equal(legacyTask.owner_id, null);
   assert.equal(legacyTask.projectId, 'legacy-project');
-  recorded.migration.legacy = { project: legacyProject, task: legacyTask };
+  const [authTask] = await sql("SELECT status, status_version, owner_id FROM tasks WHERE id = 'auth-task';");
+  assert.deepEqual(authTask, { status: 'in_progress', status_version: 0, owner_id: 'migration-owner' });
+  recorded.migration.legacy = { project: legacyProject, task: legacyTask, authTask };
 }
 
 async function startWorker() {
@@ -158,6 +170,7 @@ try {
     token: tokenA, data: { name: 'Проєкт акаунта А', description: 'Опис із ПЗ 2.13', owner_id: accountB },
     verify: value => assert.equal(value.data.owner_id, accountA),
   })).data;
+  await checkBoardStatus(check, tokenA, tokenB, projectA.id);
   const taskData = { title: 'Завдання акаунта А', description: 'Перевірка приватного списку',
     status: 'todo', priority: 'medium', project_id: projectA.id };
   const taskA = (await check('07b', 'POST', '/tasks', 201, {
@@ -199,7 +212,7 @@ try {
   await check('A09', 'POST', '/tasks/validate', 401, { data: { title: 'Форма ПЗ 2.12' } });
   await check('A10', 'GET', '/tasks/legacy-task', 404, { token: tokenA });
 
-  const people = await sql('SELECT email, password_hash, salt FROM users ORDER BY email;');
+  const people = await sql("SELECT email, password_hash, salt FROM users WHERE id <> 'migration-owner' ORDER BY email;");
   assert.equal(people.length, 2);
   assert.notEqual(people[0].salt, people[1].salt);
   assert.notEqual(people[0].password_hash, people[1].password_hash);
@@ -245,7 +258,7 @@ try {
   } });
   await sql('UPDATE login_limits SET reset_at = 0;');
   await check('L7', 'POST', '/auth/login', 200, { data: rate, verify: checkSession });
-  console.log(`Успішно: ${recorded.tests.length} HTTP-перевірок. Схема 2.13 мігрована, секрети приховано.`);
+  console.log(`Успішно: ${recorded.tests.length} HTTP-перевірок. Схеми 2.13 і 2.14 мігровано, секрети приховано.`);
 } finally {
   await stopWorker();
   if (output) await writeFile(output, JSON.stringify(recorded, null, 2) + '\n');

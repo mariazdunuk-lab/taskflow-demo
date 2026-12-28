@@ -1,7 +1,7 @@
 import { HttpError, methodNotAllowed, readJson, textField } from './http.js';
 import { validateTaskWithoutSaving } from './validate-task.js';
 
-const statuses = ['todo', 'in_progress', 'done'];
+export const statuses = ['todo', 'in_progress', 'done'];
 const priorities = ['low', 'medium', 'high'];
 const fields = {
   projects: ['name', 'description'],
@@ -105,9 +105,12 @@ async function writeResource(request, db, resource, id, owner) {
     }
 
     const assignments = columns.map(column => `${column} = ?`).join(', ');
-    const row = await db.prepare(
-      `UPDATE ${resource} SET ${assignments}, updatedAt = ? WHERE id = ? AND owner_id = ? RETURNING *`,
-    ).bind(...values, now, id, owner).first();
+    const [, current] = await db.batch([
+      db.prepare(`UPDATE ${resource} SET ${assignments}, updatedAt = ? WHERE id = ? AND owner_id = ?`)
+        .bind(...values, now, id, owner),
+      db.prepare(`SELECT * FROM ${resource} WHERE id = ? AND owner_id = ?`).bind(id, owner),
+    ]);
+    const [row] = current.results;
     if (!row) throw new HttpError(404, 'Not found');
     return row;
   } catch (error) {
