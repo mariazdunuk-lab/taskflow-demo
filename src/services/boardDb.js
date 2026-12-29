@@ -49,12 +49,12 @@ export async function enqueue(owner, card, status) {
 export async function settle(owner, cards, decisions) {
   const tx = (await getDatabase()).transaction(['snapshots', 'outbox'], 'readwrite');
   const outbox = tx.objectStore('outbox');
-  const writes = decisions.map(async ({ edit, issue }) => {
+  const writes = decisions.map(async ({ edit, issue, issueStatus }) => {
     const key = [owner, edit.taskId];
     const current = await outbox.get(key);
     if (current?.operationId !== edit.operationId) return;
     if (issue) {
-      await outbox.put({ ...current, issue });
+      await outbox.put({ ...current, issue, issueStatus });
     } else {
       await outbox.delete(key);
     }

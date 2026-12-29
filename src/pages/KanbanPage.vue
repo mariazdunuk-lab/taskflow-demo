@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { discard, enqueue, readBoard } from '../services/boardDb.js';
 import { syncBoard } from '../services/syncBoard.js';
 import { session } from '../services/secureApi.js';
+import { isStatusConflict } from '../services/statusConflict.js';
 import { useAuthStore } from '../stores/auth.js';
 
 const props = defineProps({ owner: { type: String, required: true } });
@@ -22,6 +23,7 @@ const error = ref('');
 const edits = computed(() => new Map(board.value.pending.map(edit => [edit.taskId, edit])));
 const cardsById = computed(() => new Map(board.value.cards.map(card => [card.id, card])));
 const issues = computed(() => board.value.pending.filter(edit => edit.issue));
+const conflictCount = computed(() => board.value.pending.filter(isStatusConflict).length);
 const groups = computed(() => {
   const groups = { todo: [], in_progress: [], done: [] };
   for (const card of board.value.cards) {
@@ -129,7 +131,12 @@ onUnmounted(() => {
         <span class="board-network" :class="{ 'is-online': online }" role="status">
           {{ online ? 'Онлайн' : 'Офлайн' }}
         </span>
-        <span class="board-queue" aria-live="polite">У черзі: {{ board.pending.length }}</span>
+        <div class="board-counters" aria-live="polite" aria-atomic="true">
+          <span class="board-queue">У черзі: {{ board.pending.length }}</span>
+          <span class="board-conflicts" :class="{ 'has-conflicts': conflictCount > 0 }">
+            Конфліктів: {{ conflictCount }}
+          </span>
+        </div>
         <button class="tf5-btn tf5-btn--primary" :disabled="busy || saving || !online" @click="synchronize">
           {{ busy ? 'Синхронізація…' : 'Синхронізувати' }}
         </button>
@@ -145,14 +152,14 @@ onUnmounted(() => {
       <article v-for="edit in issues" :key="edit.operationId" class="board-issue">
         <div>
           <h3>{{ edit.title }}</h3>
-          <p v-if="edit.issue === 'conflict'">
+          <p v-if="isStatusConflict(edit)">
             Статус змінився на сервері (409). Ваш вибір: <strong>{{ titles[edit.status] }}</strong>.
             Стан сервера: <strong>{{ titles[cardsById.get(edit.taskId)?.status] || 'Недоступно' }}</strong>.
           </p>
           <p v-else>Картка недоступна (404). Ваш вибір: <strong>{{ titles[edit.status] }}</strong>.</p>
         </div>
         <button class="tf5-btn" :disabled="busy || saving" @click="resolve(edit)">
-          {{ edit.issue === 'conflict' ? 'Прийняти стан сервера' : 'Прибрати намір' }}
+          {{ isStatusConflict(edit) ? 'Прийняти стан сервера' : 'Прибрати намір' }}
         </button>
       </article>
     </section>
@@ -196,7 +203,8 @@ onUnmounted(() => {
 }
 .board-header h1 { font-size: 26px; line-height: 1.2; margin: 0; color: #f4f8ff; }
 .board-account, .board-card-meta { color: #b0c2d8; font-size: 13px; margin: 6px 0 0; overflow-wrap: anywhere; }
-.board-network, .board-queue, .board-pending {
+.board-counters { display: flex; flex-wrap: wrap; gap: 8px; }
+.board-network, .board-queue, .board-conflicts, .board-pending {
   border-radius: 18px;
   padding: 5px 10px;
   font-size: 13px;
@@ -204,7 +212,7 @@ onUnmounted(() => {
   color: #e5edf9;
 }
 .board-network.is-online { background: #163d38; color: #aff0d8; }
-.board-pending { background: #47321e; color: #ffdb9e; }
+.board-pending, .board-conflicts.has-conflicts { background: #47321e; color: #ffdb9e; }
 .board-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 16px; }
 .board-column {
   min-width: 0;

@@ -30,9 +30,10 @@ export async function syncBoard(owner, token) {
         }, token);
         decisions.push({ edit });
       } catch (error) {
-        const issue = issues[error.status];
+        const issueStatus = error.status;
+        const issue = issues[issueStatus];
         if (!issue) throw error;
-        decisions.push({ edit, issue });
+        decisions.push({ edit, issue, issueStatus });
       }
     }
     // Keep the queue intact if any page of the updated snapshot fails to load.
